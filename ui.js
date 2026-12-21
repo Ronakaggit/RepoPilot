@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-let report;
+let report, jsonReport;
 function adapter(root){
   async function handle(path,dir){
     const parts=path.split('/');
@@ -23,6 +23,8 @@ function adapter(root){
 }
 async function scan(demo){
   el('pick').disabled=el('demo').disabled=true;
+  el('tools').hidden=true;
+  el('filter').ariaPressed='false';
   el('save').hidden=true;
   el('list').replaceChildren();
   el('status').textContent='Checking project…';
@@ -33,11 +35,13 @@ async function scan(demo){
     };
     const fs=demo?sample:adapter(await window.showDirectoryPicker({mode:'read'}));
     const rows=await inspectProject(fs);
+    jsonReport=JSON.stringify({demo,findings:rows},null,2);
     const count=rows.filter(r=>['warn','error'].includes(r.level)).length;
     el('status').textContent=(demo?'Demo':'Project')+' · '+count+' to review · '+rows.length+' findings';
     report=(demo?'DEMO ONLY':'RepoPilot')+'\n'+rows.map(r=>'['+r.level+'] '+r.title+' — '+r.advice).join('\n');
     for(const {level,title,advice} of rows){
       const item=document.createElement('article');
+      item.className=level;
       const badge=document.createElement('span');
       badge.className='tag '+level;
       badge.textContent=level.toUpperCase();
@@ -50,6 +54,8 @@ async function scan(demo){
       item.append(badge,body);
       el('list').append(item);
     }
+    el('filter').hidden=count===0;
+    el('tools').hidden=false;
     el('save').hidden=false;
   }catch(e){
     el('status').textContent=e.name==='AbortError'?'Selection cancelled':'Could not read folder. Try Chrome or Edge and allow read access.';
@@ -57,10 +63,17 @@ async function scan(demo){
 }
 el('pick').onclick=()=>scan(false);
 el('demo').onclick=()=>scan(true);
-el('save').onclick=()=>{
+el('filter').onclick=()=>{
+  const active=el('filter').ariaPressed!=='true';
+  el('filter').ariaPressed=String(active);
+  for(const row of el('list').children) row.hidden=active && !['warn','error'].includes(row.className);
+};
+el('save').onclick=()=>download(report,'txt','text/plain');
+el('json').onclick=()=>download(jsonReport,'json','application/json');
+function download(data,ext,mime){
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}));
-  a.download='repopilot-report.txt';
+  a.href=URL.createObjectURL(new Blob([data],{type:mime+';charset=utf-8'}));
+  a.download='repopilot-report.'+ext;
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 };

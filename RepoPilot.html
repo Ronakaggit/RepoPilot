@@ -12,14 +12,22 @@ svg{position:absolute;right:-35px;top:0;width:36%;height:100%;opacity:.8;pointer
 button{cursor:pointer;border:1px solid #bccbdc;border-radius:10px;font:600 15px system-ui;padding:12px 18px;background:white;color:#162842}button:hover{filter:brightness(.93)}button:disabled{opacity:.6;cursor:wait}#pick{background:#70edce;border-color:transparent}#demo{background:transparent;color:white;border-color:#70869e}
 .bar{margin:28px 0 15px}h2{font-size:21px;letter-spacing:-.025em;margin:0}article{display:flex;gap:15px;align-items:flex-start;background:white;border:1px solid #dfe5ef;border-radius:13px;padding:17px;margin-bottom:9px}article p{font-size:14px}.tag{border-radius:5px;text-align:center;padding:6px;min-width:64px;background:#eaf1fe;color:#285aa0}.ok{background:#ddf8ee;color:#126449}.warn{background:#fff1d8;color:#8e5200}.error{background:#ffe6e9;color:#a5253f}footer{font-size:13px;color:#546880;margin:24px 0}
 @media(max-width:690px){svg{display:none}.hero p{max-width:none}article{gap:10px;padding:12px}}
-</style></head><body><header><span>◈ RepoPilot</span><small>LOCAL ONLY &nbsp; / &nbsp; 0.1.0</small></header>
+[hidden]{display:none!important}
+#tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tools button{font-size:14px;padding:9px 12px}
+#filter[aria-pressed=true]{background:#163552;color:#fff}
+@media(prefers-color-scheme:dark){
+body{background:#0b1625;color:#eef5fb}article,button{background:#16293e;color:#edf6ff;border-color:#3c556f}
+p,footer,header small{color:#b6cae0}#pick{color:#10233f}#filter[aria-pressed=true]{background:#70edce;color:#10233f}
+}
+</style></head><body><header><span>◈ RepoPilot</span><small>LOCAL ONLY &nbsp; / &nbsp; 0.2.0</small></header>
 <main><section class="hero">
 <svg viewBox="0 0 300 300" fill="none" stroke="#75e9d0" aria-hidden="true">
 <g opacity=".38"><circle cx="150" cy="150" r="132"/><circle cx="150" cy="150" r="103" stroke-dasharray="2 6" stroke-width="6"/><circle cx="150" cy="150" r="83"/><path d="M0 150H300M150 0V300"/></g>
 <path d="M195 69L169 174L69 208L119 122Z" fill="#64ebce" stroke="none"/><path d="M195 69L143 151L69 208L119 122Z" fill="white" stroke="none"/></svg>
 <small>PROJECT DIAGNOSTICS</small><h1>Check your setup</h1><p>Find missing packages, conflicting lockfiles and other common setup problems in Node.js and Python projects.</p>
 <div class="actions"><button id="pick">Choose folder →</button><button id="demo">Try demo</button></div></section>
-<div class="bar"><h2 id="status" aria-live="polite">Ready to scan</h2><button id="save" hidden>Save report ↓</button></div>
+<div class="bar"><h2 id="status" aria-live="polite">Ready to scan</h2><div id="tools" hidden><button id="filter" aria-pressed="false">Only issues</button><button id="save" hidden>Save text ↓</button><button id="json">Save JSON ↓</button></div></div>
 <div id="list"><p>Open this file in Chrome or Edge. Select the folder containing your project manifest.</p></div>
 <footer>Read-only checks · No uploads · No scripts executed from your project</footer></main>
 <script src="checks.js"></script><script src="ui.js"></script></body></html>

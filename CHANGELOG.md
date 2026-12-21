@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.2.0
+
+- Compare direct dependency declarations in package.json with modern npm lockfiles. Withhold the npm ci suggestion if the comparison fails or finds differences.
+- Identify competing Python lockfiles and prioritize errors and warnings.
+- Filter the browser view, export JSON and follow the system color theme.
+- Add CLI and browser regression checks and contribution guidance.
+
+## 0.1.0
+
+Initial offline browser and CLI checks for Node.js and Python projects.

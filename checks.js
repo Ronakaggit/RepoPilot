@@ -24,6 +24,32 @@ async function inspectProject(fs, runtime) {
       if (managers.size > 1) add('warn','Conflicting package managers','Compare packageManager, lockfiles and CI before installing anything.');
       else if (!locks.length) add('warn','No lockfile','Check the workspace root before generating a lockfile.');
       else add('ok','Package manager detected',tool+' lockfile found.');
+      let npmReady = false;
+      if (tool === 'npm' && locks.length) {
+        const file = await exists('npm-shrinkwrap.json') ? 'npm-shrinkwrap.json' : 'package-lock.json';
+        try {
+          const lock = JSON.parse((await fs.read(file)).replace(/^\uFEFF/, ''));
+          const root = lock?.packages?.[''];
+          if (!root || typeof root !== 'object' || Array.isArray(root)) {
+            add('info','Lock comparison unavailable','Only modern npm lockfiles with a root package record can be compared.');
+          } else {
+            let changed = 0;
+            for (const group of ['dependencies','devDependencies','optionalDependencies','peerDependencies']) {
+              const left = p[group] ?? {};
+              const right = root[group] ?? {};
+              for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+                if (!Object.hasOwn(left,key) || !Object.hasOwn(right,key) || left[key] !== right[key]) changed++;
+              }
+            }
+            npmReady = changed === 0;
+            if (changed) add('warn','Dependency declarations differ',
+              changed+' entries differ between package.json and the npm lock root. Review both files before regenerating the lock. Check for intentional overrides.');
+            else add('ok','Root declarations match','The four dependency groups agree with the npm lock root. Nested packages were not checked.');
+          }
+        } catch {
+          add('warn','Cannot compare npm lockfile','Check JSON syntax, permissions and the 2 MiB read limit.');
+        }
+      }
       if (p.engines?.node) {
         const verdict = runtime ? accepts(p.engines.node,runtime) : null;
         add(verdict === null?'info':verdict?'ok':'error',verdict===null?'Check Node.js version':verdict?'Node.js version matches':'Node.js version mismatch',
@@ -33,7 +59,7 @@ async function inspectProject(fs, runtime) {
       const modules = await exists('node_modules',true);
       const pnp = await exists('.pnp.cjs');
       if (deps.length && !pnp) {
-        const install = tool==='npm' && locks.length?'npm ci':tool?tool+' install':'';
+        const install = tool==='npm' ? (npmReady?'npm ci':'') : tool?tool+' install':'';
         const hint = install?'After reviewing the project, run '+install+' from its install root.':'Check the documented install command at the workspace root.';
         if (!modules) add('warn','No local node_modules',hint+' Dependencies may be hoisted.');
         else {
@@ -55,12 +81,20 @@ async function inspectProject(fs, runtime) {
   }
   if (python) {
     add('ok','Python project detected','A Python manifest is present.');
+    const pythonLocks = [];
+    for (const file of ['uv.lock','poetry.lock','pdm.lock','Pipfile.lock']) {
+      if (await exists(file)) pythonLocks.push(file);
+    }
+    if (pythonLocks.length > 1) add('warn','Multiple Python lockfiles',
+      pythonLocks.join(', ')+'. Check which tool the project uses before installing. Multiple lockfiles can be intentional.');
+    else if (pythonLocks.length) add('info','Python lockfile found',pythonLocks[0]+' is present. Check the documented environment manager.');
     const env = await exists('.venv/pyvenv.cfg') || await exists('venv/pyvenv.cfg');
     add(env?'ok':'info',env?'Local virtual environment found':'No local virtual environment detected',env?'Confirm the selected interpreter before installing packages.':'Check for a managed environment first. For a standard setup use python -m venv .venv.');
   }
   if (await exists('.env.example') && !await exists('.env'))
     add('info','Environment template found','Check which settings are required. Keep local values private and out of Git.');
-  return results;
+  const priority = {error:0,warn:1,info:2,ok:3};
+  return results.sort((a,b)=>priority[a.level]-priority[b.level]);
 }
 
 // Unknown range syntax must never be treated as a failed check.
