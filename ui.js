@@ -27,6 +27,23 @@ function adapter(root){
 }
 async function scan(demo,selected){
   el('pick').disabled=el('demo').disabled=true;
+  let root=selected;
+  try{
+    if(!demo && !root){
+      if(typeof window.showDirectoryPicker!=='function'){
+        el('status').textContent='Folder access is unavailable here. Open RepoPilot in desktop Chrome or Edge, or try the demo.';
+        return;
+      }
+      root=await window.showDirectoryPicker({mode:'read'});
+    }
+  }catch(e){
+    el('status').textContent=e.name==='AbortError'
+      ? 'No new folder selected. Try again in desktop Chrome or Edge and allow read access.'
+      : 'Folder access blocked. Open RepoPilot in desktop Chrome or Edge and grant read access.';
+    return;
+  }finally{
+    if(!demo && !root)el('pick').disabled=el('demo').disabled=false;
+  }
   el('tools').hidden=true;
   el('filter').ariaPressed='false';
   el('save').hidden=true;
@@ -37,7 +54,6 @@ async function scan(demo,selected){
       exists:key=>['package.json','package-lock.json','yarn.lock','.env.example'].includes(key),
       read:()=>JSON.stringify({scripts:{dev:'vite'},dependencies:{vite:'*'}})
     };
-    const root=demo?null:selected||await window.showDirectoryPicker({mode:'read'});
     const fs=demo?sample:adapter(root);
     const options=demo?{}:{details:el('names').checked,env:el('env').checked};
     const rows=await inspectProject(fs,undefined,options);
@@ -89,7 +105,7 @@ async function scan(demo,selected){
     el('tools').hidden=false;
     el('save').hidden=false;
   }catch(e){
-    el('status').textContent=e.name==='AbortError'?'Selection cancelled':'Could not read folder. Try Chrome or Edge and allow read access.';
+    el('status').textContent='The scan could not finish. Check folder permissions and try again.';
   }finally{el('pick').disabled=el('demo').disabled=false;}
 }
 el('pick').onclick=()=>scan(false);

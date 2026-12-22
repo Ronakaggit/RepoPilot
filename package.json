@@ -1,6 +1,6 @@
 {
   "name": "repopilot-local-checks",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "license": "MIT",
   "scripts": { "test": "node --test test.js", "start": "node cli.js" },

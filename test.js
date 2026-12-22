@@ -212,3 +212,40 @@ test('environment comparison skips multiline templates rather than reporting val
   assert.doesNotMatch(rows,/PRIVATE/);
   assert.match(rows,/unavailable/);
 });
+
+test('result colors apply to badges without overriding themed card backgrounds',()=>{
+  const html=require('node:fs').readFileSync(require.resolve('./RepoPilot.html'),'utf8');
+  const css=html.split('<style>')[1].split('</style>')[0];
+  for(const level of ['ok','warn','error']){
+    assert.ok(css.includes('.tag.'+level+'{background:'));
+    assert.doesNotMatch(css,new RegExp('(?:^|[},])\\s*(?:article)?\\.'+level+'\\s*\\{[^}]*background'));
+  }
+});
+for(const scenario of ['AbortError','NotAllowedError','unsupported','scan interrupted']){
+  test('folder picker recovery: '+scenario,async()=>{
+    const vm=require('node:vm'),fs=require('node:fs');
+    const elements={};
+    const make=()=>({children:[],append(...items){this.children.push(...items);},replaceChildren(){this.children=[];}});
+    const window={};
+    if(scenario!=='unsupported')window.showDirectoryPicker=async()=>{
+      if(scenario==='scan interrupted')return {getFileHandle(){throw {name:'AbortError'};}};
+      throw {name:scenario};
+    };
+    const context=vm.createContext({window,document:{getElementById:id=>elements[id]??=make(),createElement:make}});
+    for(const file of ['checks.js','ui.js'])vm.runInContext(fs.readFileSync(require.resolve('./'+file),'utf8'),context);
+    await elements.demo.onclick();
+    const previous=vm.runInContext('jsonReport',context);
+    await elements.pick.onclick();
+    assert.equal(elements.pick.disabled,false);
+    assert.equal(elements.demo.disabled,false);
+    if(scenario==='scan interrupted'){
+      assert.match(elements.status.textContent,/scan could not finish/);
+      assert.equal(elements.tools.hidden,true);
+    }else{
+      assert.match(elements.status.textContent,/Chrome or Edge/);
+      assert.equal(elements.list.children.length,5);
+      assert.equal(elements.tools.hidden,false);
+      assert.equal(vm.runInContext('jsonReport',context),previous);
+    }
+  });
+}

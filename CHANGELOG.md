@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+Keep result cards readable in light and dark mode, improve narrow layouts and retain the previous report when folder selection is cancelled or blocked.
+
 ## 0.4.0
 
 Add optional named dependency findings, manifest validation, local Python version and package checks, opt-in environment key comparisons and an explicit CLI loopback port check.
