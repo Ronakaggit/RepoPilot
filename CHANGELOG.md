@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+Adds a Windows browser launcher, VS Code command, optional setup files, installed Node package comparisons and basic Rust, Go, Maven and Gradle detection.
+
 ## 0.2.0
 
 - Compare direct dependency declarations in package.json with modern npm lockfiles. Withhold the npm ci suggestion if the comparison fails or finds differences.

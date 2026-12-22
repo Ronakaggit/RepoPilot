@@ -6,7 +6,22 @@ async function inspectProject(fs, runtime) {
   const exists = fs.exists;
   const pkg = await exists('package.json');
   const python = await exists('pyproject.toml') || await exists('requirements.txt');
-  if (!pkg && !python) add('warn','No supported manifest','Select the folder containing package.json, pyproject.toml or requirements.txt.');
+  let recognized = pkg || python;
+  for(const [file,label,marker,tip] of [
+    ['Cargo.toml','Rust','Cargo.lock','Check the workspace root. Libraries sometimes omit Cargo.lock.'],
+    ['go.mod','Go','go.sum','Modules without third-party dependencies may omit go.sum.'],
+    ['pom.xml','Maven','mvnw','Check whether Maven is installed or a wrapper is provided.'],
+    ['build.gradle','Gradle','gradlew','Check the workspace root for a Gradle wrapper.'],
+    ['build.gradle.kts','Gradle Kotlin','gradlew','Check the workspace root for a Gradle wrapper.']
+  ]) if(await exists(file)){
+    recognized=true;
+    const present=await exists(marker);
+    add(present?'ok':'info',label+' project detected',present?marker+' found.':marker+' absent. '+tip);
+  }
+  if (!recognized) add('warn','No supported manifest','Select a Node.js, Python, Rust, Go, Maven or Gradle project root.');
+  if(recognized && !await exists('.gitignore') && (await exists('.env') || await exists('node_modules',true) || await exists('.venv',true))){
+    results.push({level:'warn',title:'Missing root .gitignore',advice:'Create ignore rules for .env, node_modules, .venv and Python caches. Already tracked files stay tracked.',repair:'.gitignore'});
+  }
   if (pkg) {
     let p;
     try { p = JSON.parse((await fs.read('package.json')).replace(/^\uFEFF/,'')); }
@@ -51,6 +66,8 @@ async function inspectProject(fs, runtime) {
         }
       }
       if (p.engines?.node) {
+        if(typeof p.engines.node==='string' && /^\d+\.\d+\.\d+$/.test(p.engines.node) && !await exists('.nvmrc') && !await exists('.node-version'))
+          results.push({level:'info',title:'Optional Node version file',advice:'Create .nvmrc from the exact engines.node version for version manager users.',repair:'.nvmrc',version:p.engines.node});
         const verdict = runtime ? accepts(p.engines.node,runtime) : null;
         add(verdict === null?'info':verdict?'ok':'error',verdict===null?'Check Node.js version':verdict?'Node.js version matches':'Node.js version mismatch',
           verdict===null?'Compare node -v with engines.node in package.json. The CLI checks simple ranges.':verdict?'The current runtime satisfies engines.node.':'Switch to a version allowed by engines.node, then reinstall dependencies.');
@@ -63,13 +80,23 @@ async function inspectProject(fs, runtime) {
         const hint = install?'After reviewing the project, run '+install+' from its install root.':'Check the documented install command at the workspace root.';
         if (!modules) add('warn','No local node_modules',hint+' Dependencies may be hoisted.');
         else {
-          let missing=0, checked=0;
+          let missing=0, checked=0, mismatches=0, compared=0;
           for (const key of deps.slice(0,300)) {
             if (!/^(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*$/.test(key)) continue;
             checked++;
-            if (!await exists('node_modules/'+key,true)) missing++;
+            if (!await exists('node_modules/'+key,true)) { missing++; continue; }
+            const range=p.dependencies?.[key] ?? p.devDependencies?.[key];
+            const manifest='node_modules/'+key+'/package.json';
+            if(checked<=60 && typeof range==='string' && await exists(manifest)){
+              try {
+                const version=JSON.parse(await fs.read(manifest)).version;
+                const verdict=typeof version==='string'?accepts(range,version):null;
+                if(verdict!==null){ compared++; if(!verdict)mismatches++; }
+              } catch { /* A missing or unreadable manifest cannot verify a version. */ }
+            }
           }
-          if (checked) add(missing?'warn':'ok',missing?missing+' of '+checked+' package folders absent':checked+' package folders present',missing?'Check for hoisting or omitted dev packages. '+hint:'Sampled direct dependencies only. Versions were not compared.');
+          if (checked) add(missing?'warn':'ok',missing?missing+' of '+checked+' package folders absent':checked+' package folders present',missing?'Check for hoisting or omitted dev packages. '+hint:'Folder presence only. Only supported version ranges are compared separately.');
+          if(compared) add(mismatches?'warn':'ok',mismatches+' mismatches in '+compared+' version checks','Compared supported ranges among the first 60 direct packages. Check intentional overrides before reinstalling.');
           if (deps.includes('electron') && await exists('node_modules/electron',true) && !await exists('node_modules/electron/path.txt'))
             add('warn','Electron binary marker missing','Check installation logs and whether install scripts were disabled. Custom binary paths may be intentional.');
         }
@@ -100,6 +127,19 @@ async function inspectProject(fs, runtime) {
 // Unknown range syntax must never be treated as a failed check.
 function accepts(range,version) {
   if (typeof range !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) return null;
+  if(range.includes('||')){
+    const parts=range.split('||').map(s=>accepts(s.trim(),version));
+    return parts.includes(true)?true:parts.includes(null)?null:false;
+  }
+  const prefix=/^([~^])(\d+)\.(\d+)\.(\d+)$/.exec(range);
+  if(prefix){
+    const floor=prefix.slice(2).map(Number);
+    const upper=[...floor];
+    const i=prefix[1]==='~'?1:floor[0]?0:floor[1]?1:2;
+    upper[i]++;
+    upper.fill(0,i+1);
+    return accepts('>='+floor.join('.')+' <'+upper.join('.'),version);
+  }
   const current = version.split('.').map(Number);
   let result=true;
   for (const term of range.trim().split(/\s+/)) {
@@ -111,4 +151,9 @@ function accepts(range,version) {
   }
   return result;
 }
-if (typeof module !== 'undefined') module.exports={inspectProject,accepts};
+function repairText(row){
+  if(row.repair==='.gitignore')return '.env\nnode_modules/\n.venv/\n__pycache__/\n';
+  if(row.repair==='.nvmrc' && /^\d+\.\d+\.\d+$/.test(row.version))return row.version+'\n';
+  throw Error('Unknown repair');
+}
+if (typeof module !== 'undefined') module.exports={inspectProject,accepts,repairText};

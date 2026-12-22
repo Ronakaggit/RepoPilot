@@ -21,7 +21,7 @@ function adapter(root){
     }
   };
 }
-async function scan(demo){
+async function scan(demo,selected){
   el('pick').disabled=el('demo').disabled=true;
   el('tools').hidden=true;
   el('filter').ariaPressed='false';
@@ -33,13 +33,15 @@ async function scan(demo){
       exists:key=>['package.json','package-lock.json','yarn.lock','.env.example'].includes(key),
       read:()=>JSON.stringify({scripts:{dev:'vite'},dependencies:{vite:'*'}})
     };
-    const fs=demo?sample:adapter(await window.showDirectoryPicker({mode:'read'}));
+    const root=demo?null:selected||await window.showDirectoryPicker({mode:'read'});
+    const fs=demo?sample:adapter(root);
     const rows=await inspectProject(fs);
     jsonReport=JSON.stringify({demo,findings:rows},null,2);
     const count=rows.filter(r=>['warn','error'].includes(r.level)).length;
     el('status').textContent=(demo?'Demo':'Project')+' · '+count+' to review · '+rows.length+' findings';
     report=(demo?'DEMO ONLY':'RepoPilot')+'\n'+rows.map(r=>'['+r.level+'] '+r.title+' — '+r.advice).join('\n');
-    for(const {level,title,advice} of rows){
+    for(const row of rows){
+      const {level,title,advice}=row;
       const item=document.createElement('article');
       item.className=level;
       const badge=document.createElement('span');
@@ -51,6 +53,30 @@ async function scan(demo){
       const p=document.createElement('p');
       p.textContent=advice;
       body.append(heading,p);
+      if(root && row.repair){
+        const button=document.createElement('button');
+        button.textContent='Create '+row.repair;
+        button.onclick=async()=>{
+          if(!confirm('Create '+row.repair+' in '+root.name+'?\n\n'+repairText(row)))return;
+          button.disabled=el('pick').disabled=el('demo').disabled=true;
+          try{
+            if(await root.requestPermission({mode:'readwrite'})!=='granted')throw Error();
+            const fresh=(await inspectProject(fs)).find(x=>x.repair===row.repair);
+            if(!fresh || fresh.version!==row.version)throw Error();
+            const handle=await root.getFileHandle(row.repair,{create:true});
+            const stream=await handle.createWritable({mode:'exclusive'});
+            try{
+              if((await handle.getFile()).size)throw Error();
+              await stream.write(repairText(fresh));
+              await stream.close();
+            }catch(e){await stream.abort().catch(()=>{});throw e;}
+            await scan(false,root);
+          }catch{
+            button.textContent='Could not finish. Check permissions and rescan.';
+          }finally{el('pick').disabled=el('demo').disabled=false;}
+        };
+        body.append(button);
+      }
       item.append(badge,body);
       el('list').append(item);
     }

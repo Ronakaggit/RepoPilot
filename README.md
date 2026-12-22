@@ -1,5 +1,19 @@
 # RepoPilot
 
+[Try the live demo](https://ronakaggit.github.io/RepoPilot/) · [Releases](https://github.com/Ronakaggit/RepoPilot/releases)
+
+## Desktop options
+
+Run `./build.ps1` in PowerShell on Windows with the .NET Framework 4.x compiler to create the two packages in an empty dist directory. The unsigned Windows launcher extracts the bundled interface to a fresh temporary folder and opens it in your default browser. Chrome and Edge support folder selection. Remove the temporary RepoPilot folder after closing the page if desired.
+
+In VS Code choose **Extensions: Install from VSIX**, select the VSIX and open a trusted local folder. Run **RepoPilot: Scan Project** from the command palette. Findings appear in Output. Press Escape to skip repairs.
+
+## Optional repairs
+
+On a real folder, the browser and VS Code offer to create a missing .gitignore when .env, node_modules or .venv is present, or .nvmrc for an exact Node pin without a local version file. Review the proposed content before confirming. Keep the folder stable while writing. Browser permission failures may leave an empty file. Undo by removing only the newly created file if unchanged. No installs run. The command line stays read-only.
+
+Rust, Go, Maven and Gradle checks detect manifests and related files only. Installed Node version comparisons support numeric ranges, full caret and tilde ranges and alternatives. Unsupported versions are skipped.
+
 [![Diagnostics](https://github.com/Ronakaggit/RepoPilot/actions/workflows/test.yml/badge.svg)](https://github.com/Ronakaggit/RepoPilot/actions/workflows/test.yml) · [Download ZIP](https://github.com/Ronakaggit/RepoPilot/archive/refs/heads/main.zip) · [Changes](CHANGELOG.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Check a Node.js or Python project before you try to run it. RepoPilot reads local setup metadata, explains common problems and suggests next steps. It needs no API key, server or third-party packages.
@@ -44,7 +58,7 @@ Exit codes are 0 for a completed check with no errors (warnings allowed), 1 for 
 
 ## Scope and privacy
 
-The scanner reads package.json and, for unambiguous npm projects, npm-shrinkwrap.json or package-lock.json (up to 2 MiB each). It compares direct version declarations only. The rest of the checks use file or directory presence. No project scripts run during scans. The scanner makes no network requests and does not read .env values. Reports still reveal some project characteristics. Review before sharing.
+The scanner can read package.json, modern npm lockfiles and installed package manifests among the first 60 direct dependencies (2 MiB per file). No project scripts run during scans. Scans make no network requests and do not read .env values. Reports still reveal some project characteristics. Review before sharing.
 
 Only the first 300 direct dependency entries are sampled. Linked folders, workspace installs, nonstandard layouts and package manager settings can produce warnings. The CLI skips symbolic links within the selected folder. A clear report does not establish that an application runs or is safe. Inspect any project before following install advice. For example, npm ci replaces node_modules and can run scripts.
 

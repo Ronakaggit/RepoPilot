@@ -63,7 +63,7 @@ for(const group of ['dependencies','devDependencies','optionalDependencies','pee
   for(const [label,left,right] of [['added',{PRIVATE:'1'},{}],['removed',{},{PRIVATE:'1'}],['changed',{PRIVATE:'1'},{PRIVATE:'2'}]]){
     test(group+' '+label,async()=>{
       const rows=await npmScan({[group]:left},locked({[group]:right}));
-      assert.equal(rows[0].title,'Dependency declarations differ');
+      assert.ok(rows.some(row=>row.title==='Dependency declarations differ'));
       assert.doesNotMatch(JSON.stringify(rows),/PRIVATE|npm ci/);
     });
   }
@@ -92,4 +92,34 @@ test('CLI fails on malformed JSON and leaves the manifest intact',()=>{
     assert.doesNotMatch(run.stdout,/PRIVATE/);
     assert.equal(fs.readFileSync(manifest,'utf8'),'{PRIVATE');
   } finally {fs.unlinkSync(manifest);fs.rmdirSync(folder);}
+});
+for(const [range,version,expected] of [['^0.2.1','0.3.0',false],['^1.0.0','1.7.0',true],['~1.0.0','1.1.0',false],['20 || 22','22.0.1',true]]){
+  test(range+' against '+version,()=>assert.equal(accepts(range,version),expected));
+}
+for(const file of ['Cargo.toml','go.mod','pom.xml','build.gradle','build.gradle.kts']){
+  check(file,undefined,[file],/project detected/);
+}
+test('installed dependency mismatch',async()=>{
+  const rows=await inspectProject({exists:key=>['package.json','node_modules','node_modules/example','node_modules/example/package.json'].includes(key),
+    read:key=>JSON.stringify(key==='package.json'?{dependencies:{example:'^1.0.0'}}:{version:'2.0.0'})});
+  assert.match(JSON.stringify(rows),/1 mismatches in 1/);
+});
+test('repairs rescan and never replace existing files',async()=>{
+  const fs=require('node:fs'),path=require('node:path'),local=require('./local');
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pilot-'));
+  const file=name=>path.join(dir,name);
+  try{
+    fs.writeFileSync(file('package.json'),JSON.stringify({engines:{node:'22.1.0'}}));
+    fs.writeFileSync(file('.env'),'private');
+    const rows=await local.scan(dir);
+    const actions=rows.filter(r=>r.repair);
+    assert.equal(actions.length,2);
+    for(const action of actions)await local.repair(dir,action);
+    assert.equal(fs.readFileSync(file('.nvmrc'),'utf8'),'22.1.0\n');
+    assert.match(fs.readFileSync(file('.gitignore'),'utf8'),/node_modules/);
+    fs.writeFileSync(file('.gitignore'),'keep');
+    await assert.rejects(local.repair(dir,actions.find(x=>x.repair==='.gitignore')));
+    assert.equal(fs.readFileSync(file('.gitignore'),'utf8'),'keep');
+    assert.equal(fs.readFileSync(file('.env'),'utf8'),'private');
+  }finally{for(const n of ['package.json','.env','.gitignore','.nvmrc'])if(fs.existsSync(file(n)))fs.unlinkSync(file(n));fs.rmdirSync(dir);}
 });
