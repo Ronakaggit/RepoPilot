@@ -6,3 +6,19 @@ node_modules/
 repopilot-report*.txt
 *.zip
 dist/
+
+# Private credentials and local reports
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.npmrc
+.netrc
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets*.json
+*.local
+repopilot-report*.json

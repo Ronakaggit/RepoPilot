@@ -5,6 +5,8 @@ const {inspectProject}=require('./checks');
 
 function local(root){
     function lookup(file) {
+      if(typeof file!=='string'||file.includes('\\')||file.includes(':')||
+         file.split('/').some(part=>!part||part==='.'||part==='..'))return null;
       let item=root;
       for(const part of file.split('/')) {
         item=path.join(item,part);
@@ -29,6 +31,6 @@ async function scan(root,runtime,options){
 async function repair(root,row){
   const fresh=(await scan(root)).find(x=>x.repair && x.repair===row.repair);
   if(!fresh || fresh.version!==row.version)throw Error('Scan again');
-  fs.writeFileSync(path.join(root,fresh.repair),require('./checks').repairText(fresh),{flag:'wx'});
+  fs.writeFileSync(path.join(root,fresh.repair),require('./checks').repairText(fresh),{flag:'wx',mode:0o600});
 }
 module.exports={scan,repair};

@@ -249,3 +249,9 @@ for(const scenario of ['AbortError','NotAllowedError','unsupported','scan interr
     }
   });
 }
+
+test("browser privacy defaults",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"RepoPilot.html"),"utf8")
+ for(const directive of ["default-src 'none'","base-uri 'none'","form-action 'none'","connect-src 'none'","no-referrer"])assert.ok(html.includes(directive),directive)
+ assert.doesNotMatch(html,/<script(?! src="[\w.-]+\.js")/i)
+})
