@@ -123,3 +123,92 @@ test('repairs rescan and never replace existing files',async()=>{
     assert.equal(fs.readFileSync(file('.env'),'utf8'),'private');
   }finally{for(const n of ['package.json','.env','.gitignore','.nvmrc'])if(fs.existsSync(file(n)))fs.unlinkSync(file(n));fs.rmdirSync(dir);}
 });
+
+function fixture(files,options={},dirs=[]){
+  return inspectProject({
+    exists:key=>Object.hasOwn(files,key),
+    read:key=>files[key],
+    directories:()=>dirs
+  },undefined,options).then(rows=>JSON.stringify(rows));
+}
+test('package details are opt-in and optional overrides are excluded',async()=>{
+  const files={'package.json':JSON.stringify({dependencies:{'@scope/mod':'1',gone:'*',opt:'1'},optionalDependencies:{opt:'1'}}),
+    node_modules:true,'node_modules/@scope/mod':true,'node_modules/@scope/mod/package.json':'{"version":"2.0.1"}'};
+  assert.doesNotMatch(await fixture(files),/@scope|gone|2\.0\.1/);
+  const report=await fixture(files,{details:true});
+  assert.match(report,/@scope\/mod \(2.0.1 installed, expected 1\)/);
+  assert.match(report,/Packages: gone\./);
+  assert.match(report,/1 of 2 package folders absent/);
+});
+test('invalid sections report errors without echoing data',async()=>{
+  const report=await fixture({'package.json':'{"scripts":["hidden"],"dependencies":false,"engines":{"node":5}}'});
+  assert.match(report,/Invalid scripts/);
+  assert.match(report,/Invalid dependencies/);
+  assert.match(report,/Invalid engines/);
+  assert.doesNotMatch(report,/hidden/);
+});
+test('default scan never reads local env files',async()=>{
+  const reads=[];
+  await inspectProject({exists:x=>x.startsWith('.env'),read:x=>reads.push(x)});
+  assert.deepEqual(reads,[]);
+});
+test('opt-in compares names and excludes all values',async()=>{
+  const report=await fixture({'.env.example':'KEY=HIDDEN\nDB_URL=PRIVATE\n# COMMENT=abc','.env':'export KEY=SECRET\nKEY=PRIVATE'},{env:true});
+  assert.match(report,/DB_URL/);
+  assert.match(report,/Duplicate environment keys/);
+  assert.doesNotMatch(report,/HIDDEN|PRIVATE|SECRET|COMMENT/);
+});
+test('unreadable environment metadata is never a clean result',async()=>{
+  const rows=await inspectProject({exists:key=>key.startsWith('.env'),read(){throw Error('secret');}},undefined,{env:true});
+  assert.ok(rows.some(r=>r.level==='warn'&&r.title.includes('unavailable')));
+  assert.doesNotMatch(JSON.stringify(rows),/secret/);
+});
+const pythonFiles={'pyproject.toml':'[project]\nrequires-python = ">=3.11,<3.14"',
+  '.venv/pyvenv.cfg':'version = 3.10.2\n','requirements.txt':'my-pkg==2.0\nmissing\nFlask>=3\nother; python_version < "3.8"\n',
+  '.venv/lib/python3.10/site-packages':true};
+test('Python metadata detects missing, incompatible and unsupported requirements',async()=>{
+  const report=await fixture(pythonFiles,{details:true},['my_pkg-2.0.0.dist-info','flask-2.0.dist-info']);
+  assert.match(report,/Python version mismatch/);
+  assert.match(report,/Packages: missing\./);
+  assert.match(report,/Packages: Flask\./);
+  assert.match(report,/requirements skipped/);
+  assert.doesNotMatch(report,/my-pkg|other;/);
+});
+test('Windows venv with compatible versions',async()=>{
+  const report=await fixture({...pythonFiles,'.venv/pyvenv.cfg':'version = 3.12.1\r\n',
+    '.venv/Lib/site-packages':true,'requirements.txt':'my-pkg==2.0'}, {},['my_pkg-2.0.0.dist-info']);
+  assert.match(report,/Python version matches/);
+  assert.match(report,/Python requirements matched/);
+});
+test('directory enumeration is bounded',async()=>{
+  await assert.rejects(require('./checks').directoryNames(Array(3001).fill({kind:'directory'})),/limit/);
+});
+test('CLI identifies a busy port and releases a free one',async()=>{
+  const server=require('node:net').createServer();
+  const cli=(port)=>require('node:child_process').spawnSync(process.execPath,
+    [require.resolve('./cli.js'),__dirname,'--port',String(port),'--json'],{encoding:'utf8',timeout:10000});
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
+  const port=server.address().port;
+  try{assert.match(cli(port).stdout,/in use/);}
+  finally{await new Promise(resolve=>server.close(resolve));}
+  assert.match(cli(port).stdout,/available/);
+  assert.match(cli(port).stdout,/available/);
+  assert.equal(cli(65536).status,2);
+});
+
+
+test('real local scan reads standard distribution folders without executing code',async t=>{
+  const fs=require('node:fs'),path=require('node:path');
+  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pilot-python-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(root,'.venv','Lib','site-packages','example-1.2.dist-info'),{recursive:true});
+  fs.writeFileSync(path.join(root,'.venv','pyvenv.cfg'),'version = 3.12.1');
+  fs.writeFileSync(path.join(root,'requirements.txt'),'example>=2\n');
+  const rows=await require('./local').scan(root,undefined,{details:true});
+  assert.ok(rows.some(r=>r.title==='Python package version mismatch'&&r.advice.includes('example')));
+});
+test('environment comparison skips multiline templates rather than reporting value fragments',async()=>{
+  const rows=await fixture({'.env.example':'KEY="a\nPRIVATE=value\nb"'},{env:true});
+  assert.doesNotMatch(rows,/PRIVATE/);
+  assert.match(rows,/unavailable/);
+});

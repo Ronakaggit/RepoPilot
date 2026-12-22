@@ -1,6 +1,6 @@
 'use strict';
 // The adapters expose only directory checks and bounded reads of known files.
-async function inspectProject(fs, runtime) {
+async function inspectProject(fs, runtime, options={}) {
   const results = [];
   const add = (level, title, advice) => results.push({level,title,advice});
   const exists = fs.exists;
@@ -30,6 +30,7 @@ async function inspectProject(fs, runtime) {
       add('error','Cannot parse package.json','Check JSON syntax, file permissions and the 2 MiB size limit.');
     } else {
       add('ok','Node.js manifest','Parsed package.json.');
+      validateManifest(p,add);
       const locks = [];
       for (const [file,tool] of Object.entries({'package-lock.json':'npm','npm-shrinkwrap.json':'npm','pnpm-lock.yaml':'pnpm','yarn.lock':'yarn','bun.lock':'bun','bun.lockb':'bun'}))
         if (await exists(file)) locks.push(tool);
@@ -56,7 +57,7 @@ async function inspectProject(fs, runtime) {
                 if (!Object.hasOwn(left,key) || !Object.hasOwn(right,key) || left[key] !== right[key]) changed++;
               }
             }
-            npmReady = changed === 0;
+            npmReady = changed === 0 && !results.some(row=>row.level==='error');
             if (changed) add('warn','Dependency declarations differ',
               changed+' entries differ between package.json and the npm lock root. Review both files before regenerating the lock. Check for intentional overrides.');
             else add('ok','Root declarations match','The four dependency groups agree with the npm lock root. Nested packages were not checked.');
@@ -72,31 +73,41 @@ async function inspectProject(fs, runtime) {
         add(verdict === null?'info':verdict?'ok':'error',verdict===null?'Check Node.js version':verdict?'Node.js version matches':'Node.js version mismatch',
           verdict===null?'Compare node -v with engines.node in package.json. The CLI checks simple ranges.':verdict?'The current runtime satisfies engines.node.':'Switch to a version allowed by engines.node, then reinstall dependencies.');
       }
-      const deps = Object.keys({...p.dependencies,...p.devDependencies});
+      const deps = Object.keys({...p.dependencies,...p.devDependencies})
+        .filter(key=>!Object.hasOwn(p.optionalDependencies||{},key));
       const modules = await exists('node_modules',true);
       const pnp = await exists('.pnp.cjs');
       if (deps.length && !pnp) {
         const install = tool==='npm' ? (npmReady?'npm ci':'') : tool?tool+' install':'';
         const hint = install?'After reviewing the project, run '+install+' from its install root.':'Check the documented install command at the workspace root.';
-        if (!modules) add('warn','No local node_modules',hint+' Dependencies may be hoisted.');
+        if (!modules) add('warn','No local node_modules',hint+' Dependencies may be hoisted.'+namesFor(deps.slice(0,300).filter(validPackage),options,'Declared'));
         else {
-          let missing=0, checked=0, mismatches=0, compared=0;
+          const missing=[], mismatches=[], incomplete=[];
+          let checked=0, compared=0;
           for (const key of deps.slice(0,300)) {
-            if (!/^(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*$/.test(key)) continue;
+            if (!validPackage(key)) continue;
             checked++;
-            if (!await exists('node_modules/'+key,true)) { missing++; continue; }
+            if (!await exists('node_modules/'+key,true)) { missing.push(key); continue; }
             const range=p.dependencies?.[key] ?? p.devDependencies?.[key];
             const manifest='node_modules/'+key+'/package.json';
-            if(checked<=60 && typeof range==='string' && await exists(manifest)){
+            if(checked<=60 && typeof range==='string'){
+              if(!await exists(manifest)){incomplete.push(key);continue;}
               try {
                 const version=JSON.parse(await fs.read(manifest)).version;
                 const verdict=typeof version==='string'?accepts(range,version):null;
-                if(verdict!==null){ compared++; if(!verdict)mismatches++; }
-              } catch { /* A missing or unreadable manifest cannot verify a version. */ }
+                if(verdict!==null){
+                  compared++;
+                  if(!verdict){
+                    const expected=/^[0-9.^~<>=|\s]+$/.test(range)?range.trim().replace(/\s+/g," ").slice(0,48):"manifest range";
+                    mismatches.push(key+' ('+version.slice(0,32)+' installed, expected '+expected+')');
+                  }
+                }else if(typeof version!=='string')incomplete.push(key);
+              } catch { incomplete.push(key); }
             }
           }
-          if (checked) add(missing?'warn':'ok',missing?missing+' of '+checked+' package folders absent':checked+' package folders present',missing?'Check for hoisting or omitted dev packages. '+hint:'Folder presence only. Only supported version ranges are compared separately.');
-          if(compared) add(mismatches?'warn':'ok',mismatches+' mismatches in '+compared+' version checks','Compared supported ranges among the first 60 direct packages. Check intentional overrides before reinstalling.');
+          if(incomplete.length)add('warn','Incomplete package metadata','Could not read '+incomplete.length+' installed package manifests. Check for a partial install or invalid JSON.'+namesFor(incomplete,options));
+          if (checked) add(missing.length?'warn':'ok',missing.length?missing.length+' of '+checked+' package folders absent':checked+' package folders present',missing.length?'Check for hoisting or omitted dev packages. '+hint+namesFor(missing,options):'Folder presence only. Only supported version ranges are compared separately.');
+          if(compared) add(mismatches.length?'warn':'ok',mismatches.length+' mismatches in '+compared+' version checks','Compared supported ranges among the first 60 direct packages. Check intentional overrides before reinstalling.'+namesFor(mismatches,options));
           if (deps.includes('electron') && await exists('node_modules/electron',true) && !await exists('node_modules/electron/path.txt'))
             add('warn','Electron binary marker missing','Check installation logs and whether install scripts were disabled. Custom binary paths may be intentional.');
         }
@@ -115,10 +126,12 @@ async function inspectProject(fs, runtime) {
     if (pythonLocks.length > 1) add('warn','Multiple Python lockfiles',
       pythonLocks.join(', ')+'. Check which tool the project uses before installing. Multiple lockfiles can be intentional.');
     else if (pythonLocks.length) add('info','Python lockfile found',pythonLocks[0]+' is present. Check the documented environment manager.');
-    const env = await exists('.venv/pyvenv.cfg') || await exists('venv/pyvenv.cfg');
+    const env=await exists('.venv/pyvenv.cfg')?'.venv':await exists('venv/pyvenv.cfg')?'venv':null;
+    await pythonChecks(fs,env,add,options);
     add(env?'ok':'info',env?'Local virtual environment found':'No local virtual environment detected',env?'Confirm the selected interpreter before installing packages.':'Check for a managed environment first. For a standard setup use python -m venv .venv.');
   }
-  if (await exists('.env.example') && !await exists('.env'))
+  if(options.env)await environmentChecks(fs,add);
+  else if (await exists('.env.example') && !await exists('.env'))
     add('info','Environment template found','Check which settings are required. Keep local values private and out of Git.');
   const priority = {error:0,warn:1,info:2,ok:3};
   return results.sort((a,b)=>priority[a.level]-priority[b.level]);
@@ -126,7 +139,7 @@ async function inspectProject(fs, runtime) {
 
 // Unknown range syntax must never be treated as a failed check.
 function accepts(range,version) {
-  if (typeof range !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) return null;
+  if (typeof range !== 'string' || range.length>512 || !/^\d+\.\d+\.\d+$/.test(version)) return null;
   if(range.includes('||')){
     const parts=range.split('||').map(s=>accepts(s.trim(),version));
     return parts.includes(true)?true:parts.includes(null)?null:false;
@@ -156,4 +169,140 @@ function repairText(row){
   if(row.repair==='.nvmrc' && /^\d+\.\d+\.\d+$/.test(row.version))return row.version+'\n';
   throw Error('Unknown repair');
 }
-if (typeof module !== 'undefined') module.exports={inspectProject,accepts,repairText};
+if (typeof module !== 'undefined') module.exports={directoryNames,inspectProject,accepts,repairText};
+
+function validPackage(name){
+  return name.length<=214 && /^(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*$/.test(name);
+}
+function namesFor(items,options,label='Packages'){
+  if(!options.details||!items.length)return '';
+  return ' '+label+': '+items.slice(0,12).join(', ')+(items.length>12?' ...':'.');
+}
+function validateManifest(pkg,add){
+  for(const field of ['dependencies','devDependencies','peerDependencies','optionalDependencies','scripts','engines']){
+    const value=pkg[field];
+    if(value===undefined)continue;
+    if(!value || typeof value!=='object'||Array.isArray(value)||
+       Object.values(value).some(v=>typeof v!=='string'||!v.trim())){
+      add('error','Invalid '+field,'Use a JSON object with nonempty string values in package.json. Correct this section before installing.');
+      delete pkg[field];
+    }
+  }
+  if(pkg.packageManager!==undefined && (typeof pkg.packageManager!=='string'||!/^\S+@\S+$/.test(pkg.packageManager))){
+    add('warn','Invalid packageManager','Specify a manager and version such as npm@10.9.0 in package.json.');
+    delete pkg.packageManager;
+  }
+}
+async function directoryNames(entries){
+  const names=[];
+  let count=0;
+  for await(const entry of entries){
+    if(++count>3000)throw Error('Directory limit');
+    if(entry.kind==='directory'||entry.isDirectory?.())names.push(entry.name);
+  }
+  return names;
+}
+
+// Only simple, single-line assignments are supported. Never return values.
+function envKeys(text){
+  const keys=new Set();
+  let duplicates=0;
+  for(const line of text.split(/\r?\n/)){
+    const m=/^\s*(?:export\s+)?([A-Za-z_]\w{0,127})\s*=/.exec(line);
+    if(!m)continue;
+    const value=line.slice(m[0].length).trimStart();
+    if(["\"", "'",String.fromCharCode(96)].includes(value[0]) && value.indexOf(value[0],1)<0)throw Error();
+    if(keys.has(m[1]))duplicates++;
+    keys.add(m[1]);
+  }
+  return {keys,duplicates};
+}
+async function environmentChecks(fs,add){
+  try{
+    if(!await fs.exists('.env.example')){
+      add('info','No .env.example','Provide a template with placeholder values to compare local keys.');
+      return;
+    }
+    const template=envKeys(await fs.read('.env.example'));
+    const local=envKeys(await fs.exists('.env')?await fs.read('.env'):'');
+    const missing=[...template.keys].filter(key=>!local.keys.has(key));
+    if(local.duplicates||template.duplicates)
+      add('warn','Duplicate environment keys','Keep one assignment per key in each file to avoid conflicting settings.');
+    if(!template.keys.size)add('info','No template keys detected','Use simple KEY=value lines in .env.example.');
+    else if(missing.length)add('warn','Keys absent from .env',
+      missing.length+' missing: '+missing.slice(0,12).join(', ')+'. Check shell or deployment settings before adding local values. Keep secrets out of Git.');
+    else add('ok','Template keys present','Names match. Empty values and externally supplied settings were not validated.');
+  }catch{add('warn','Environment comparison unavailable','Check file permissions and the 2 MiB read limit.');}
+}
+
+// Compare only simple Python release numbers. PEP 440 pads shorter releases with zeros.
+function pythonAccepts(spec,version){
+  if(spec.length>512||!/^\d{1,6}(?:\.\d{1,6}){0,2}$/.test(version))return null;
+  const current=version.split('.').map(Number);
+  let matches=true;
+  for(const term of spec.split(',')){
+    const m=/^(>=|<=|==|!=|<|>)\s*(\d{1,6}(?:\.\d{1,6}){0,2})$/.exec(term.trim());
+    if(!m)return null;
+    const target=m[2].split('.').map(Number);
+    const diff=[0,1,2].map(i=>(current[i]||0)-(target[i]||0)).find(Boolean)||0;
+    matches &&= {'>=':diff>=0,'<=':diff<=0,'==':diff===0,'!=':diff!==0,'<':diff<0,'>':diff>0}[m[1]];
+  }
+  return matches;
+}
+async function pythonChecks(fs,env,add,options){
+  if(!env)return;
+  try{
+    const cfg=await fs.read(env+'/pyvenv.cfg');
+    const version=/^version(?:_info)?[ \t]*=[ \t]*(\d+\.\d+\.\d+)(?:\.final\.0)?[ \t]*\r?$/m.exec(cfg)?.[1];
+    if(version && await fs.exists('pyproject.toml')){
+      const toml=await fs.read('pyproject.toml');
+      let project=false;
+      for(const line of toml.split(/\r?\n/)){
+        if(line.trimStart().startsWith('['))project=/^\s*\[project\]\s*(?:#.*)?$/.test(line);
+        const spec=project && /^\s*requires-python\s*=\s*(['"])([^'"]+)\1\s*(?:#.*)?$/.exec(line)?.[2];
+        if(!spec)continue;
+        const ok=pythonAccepts(spec,version);
+        if(ok===null)add('info','Check Python version manually','Compare pyvenv.cfg with requires-python. This constraint is outside the supported subset.');
+        else add(ok?'ok':'warn',ok?'Python version matches':'Python version mismatch',
+          'Local Python '+version+' '+(ok?'satisfies ':'does not satisfy ')+spec.replace(/\s+/g,' ').slice(0,80)+'. '+(ok?'':'Select a compatible interpreter and recreate the virtual environment.'));
+        break;
+      }
+    }
+    if(!await fs.exists('requirements.txt'))return;
+    const paths=[env+'/Lib/site-packages'];
+    if(version)paths.push(env+'/lib/python'+version.split('.').slice(0,2).join('.')+'/site-packages');
+    let site;
+    for(const path of paths)if(await fs.exists(path,true)){site=path;break;}
+    if(!site||!fs.directories){
+      add('info','Python packages unchecked','No standard local site-packages folder found. Check the active environment.');
+      return;
+    }
+    const normalize=s=>s.toLowerCase().replace(/[._-]+/g,'-');
+    const installed=new Map();
+    for(const dir of await fs.directories(site)){
+      const m=/^([\w.]+)-([^-]+)\.dist-info$/i.exec(dir);
+      if(m)installed.set(normalize(m[1]),m[2]);
+    }
+    const missing=[],wrong=[];
+    let checked=0,skipped=0;
+    for(const raw of (await fs.read('requirements.txt')).split(/\r?\n/)){
+      const line=raw.split('#',1)[0].trim();
+      if(!line)continue;
+      if(line.length>512){skipped++;continue;}
+      const m=/^([a-z0-9][a-z0-9._-]{0,127})\s*(.*)$/i.exec(line);
+      if(!m||checked>=300||(m[2]&&pythonAccepts(m[2],'0')===null)){skipped++;continue;}
+      const versionFound=installed.get(normalize(m[1]));
+      if(!versionFound)missing.push(m[1]);
+      else if(m[2]){
+        const ok=pythonAccepts(m[2],versionFound);
+        if(ok===null){skipped++;continue;}
+        if(!ok)wrong.push(m[1]);
+      }
+      checked++;
+    }
+    if(missing.length)add('warn','Python packages absent locally',missing.length+' without local distribution metadata. Check shared packages and the active interpreter before installing.'+namesFor(missing,options));
+    if(wrong.length)add('warn','Python package version mismatch',wrong.length+' outside requirements.txt constraints. Review pins and synchronize the intended environment.'+namesFor(wrong,options));
+    if(checked&&!missing.length&&!wrong.length)add('ok','Python requirements matched',checked+' supported entries match local metadata.');
+    if(skipped)add('info','Python requirements skipped',skipped+' unsupported or over-limit entries. Review markers, references and complex versions manually.');
+  }catch{add('info','Python metadata unavailable','Check permissions, the 2 MiB file limit and the 3,000 entry directory limit.');}
+}

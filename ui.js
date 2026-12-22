@@ -14,6 +14,10 @@ function adapter(root){
       try {await handle(path,dir); return true;}
       catch(e){if(['NotFoundError','TypeMismatchError'].includes(e.name)) return false;throw e;}
     },
+    async directories(path){
+      const folder=await handle(path,true);
+      return directoryNames(folder.values());
+    },
     async read(path){
       const f=await (await handle(path)).getFile();
       if(f.size>2097152) throw Error();
@@ -35,7 +39,8 @@ async function scan(demo,selected){
     };
     const root=demo?null:selected||await window.showDirectoryPicker({mode:'read'});
     const fs=demo?sample:adapter(root);
-    const rows=await inspectProject(fs);
+    const options=demo?{}:{details:el('names').checked,env:el('env').checked};
+    const rows=await inspectProject(fs,undefined,options);
     jsonReport=JSON.stringify({demo,findings:rows},null,2);
     const count=rows.filter(r=>['warn','error'].includes(r.level)).length;
     el('status').textContent=(demo?'Demo':'Project')+' · '+count+' to review · '+rows.length+' findings';

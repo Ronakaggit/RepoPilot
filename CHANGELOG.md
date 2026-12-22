@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+Add optional named dependency findings, manifest validation, local Python version and package checks, opt-in environment key comparisons and an explicit CLI loopback port check.
+
 ## 0.3.0
 
 Adds a Windows browser launcher, VS Code command, optional setup files, installed Node package comparisons and basic Rust, Go, Maven and Gradle detection.

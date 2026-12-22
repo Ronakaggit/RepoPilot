@@ -2,6 +2,16 @@
 
 [Try the live demo](https://ronakaggit.github.io/RepoPilot/) · [Releases](https://github.com/Ronakaggit/RepoPilot/releases)
 
+## Advanced diagnostics
+
+In the browser, expand **Advanced scan options** before choosing a folder. In VS Code, run **RepoPilot: Scan Project** and select **Advanced scan** after the first report. From the source folder, run `node cli.js "../my project" --details --env --port 3000`. All three flags are optional.
+
+- **Node.js** checks the shape of dependency, engine and script sections and flags missing or unreadable installed manifests. `--details` lists up to 12 package names per finding and shows supported version mismatches. Check for hoisted dependencies or a production-only install before reinstalling.
+- **Python** compares local `.venv` or `venv` metadata with a simple single-line `[project]` requires-python declaration. Checks up to 300 plain requirements against standard Windows or POSIX site-packages distribution folders (3,000 directory entries maximum). Supports numeric release comparisons with up to three components and comma-separated constraints. Extras, markers, URLs, editable installs and complex constraints need manual review. Shared environments may explain missing packages.
+- **Environment** comparison (`--env`) reads both files locally, checks simple single-line assignments for duplicate keys and lists up to 12 template names absent from `.env`. It does not validate values or inspect shell settings. Values are never included in results. Review key and package names before sharing.
+- **Port** (CLI only) briefly binds the one requested TCP port on 127.0.0.1 and releases it immediately. It cannot predict later availability or check IPv6. No process is stopped.
+
+
 ## Desktop options
 
 Run `./build.ps1` in PowerShell on Windows with the .NET Framework 4.x compiler to create the two packages in an empty dist directory. The unsigned Windows launcher extracts the bundled interface to a fresh temporary folder and opens it in your default browser. Chrome and Edge support folder selection. Remove the temporary RepoPilot folder after closing the page if desired.
@@ -38,6 +48,7 @@ Use Node.js 20 or newer. No install step is needed. From this folder run
 ```sh
 node cli.js .
 node cli.js "../my project" --json
+node cli.js . --env --details --port 3000
 node --test test.js
 ```
 
@@ -54,11 +65,11 @@ Exit codes are 0 for a completed check with no errors (warnings allowed), 1 for 
 | Missing dependency folders | Check for workspace hoisting or production-only installs first. |
 | Missing Electron marker | Review install logs and custom binary settings. |
 | Node version mismatch | Use the CLI with the intended runtime. Complex ranges require manual review. |
-| Python manifest | Check for a local virtual environment. External interpreters and installed libraries are outside this check. |
+| Python manifest | Check for a local virtual environment. Check local versions against supported requirements. External interpreters are outside this check. |
 
 ## Scope and privacy
 
-The scanner can read package.json, modern npm lockfiles and installed package manifests among the first 60 direct dependencies (2 MiB per file). No project scripts run during scans. Scans make no network requests and do not read .env values. Reports still reveal some project characteristics. Review before sharing.
+The scanner can read package.json, modern npm lockfiles and installed package manifests among the first 60 direct dependencies (2 MiB per file). No project scripts run during scans. Scans do not upload data. Only the explicit environment comparison reads .env. The optional port check briefly binds a local socket. Python checks read local environment and dependency metadata. Reports still reveal some project characteristics. Review before sharing.
 
 Only the first 300 direct dependency entries are sampled. Linked folders, workspace installs, nonstandard layouts and package manager settings can produce warnings. The CLI skips symbolic links within the selected folder. A clear report does not establish that an application runs or is safe. Inspect any project before following install advice. For example, npm ci replaces node_modules and can run scripts.
 
