@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+Restrict browser resources and project metadata paths. Use owner-only permissions for new CLI repair files on POSIX. Pin CI actions and add browser privacy tests.
+
 ## 0.4.1
 
 Keep result cards readable in light and dark mode, improve narrow layouts and retain the previous report when folder selection is cancelled or blocked.
