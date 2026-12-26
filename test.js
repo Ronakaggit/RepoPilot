@@ -255,3 +255,35 @@ test("browser privacy defaults",()=>{
  for(const directive of ["default-src 'none'","base-uri 'none'","form-action 'none'","connect-src 'none'","no-referrer"])assert.ok(html.includes(directive),directive)
  assert.doesNotMatch(html,/<script(?! src="[\w.-]+\.js")/i)
 })
+test('local scan rejects linked roots and ignores hard-linked manifests',async t=>{
+  const fs=require('node:fs'),path=require('node:path'),local=require('./local')
+  const base=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pilot-guard-'))
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}))
+  const root=path.join(base,'project'),alias=path.join(base,'alias')
+  fs.mkdirSync(root)
+  const original=fs.lstatSync
+  try { fs.symlinkSync(root,alias,process.platform==='win32'?'junction':'dir') }
+  catch(e){
+    if(e.code!=='EPERM')throw e
+    t.mock.method(fs,'lstatSync',(file,...args)=>file===alias ?
+      {isDirectory:()=>true,isSymbolicLink:()=>true} : original(file,...args))
+  }
+  await assert.rejects(local.scan(alias),/real project folder/)
+  t.mock.restoreAll()
+  const source=path.join(base,'outside.json')
+  fs.writeFileSync(source,'{"engines":{"node":"22.1.0"}}')
+  const dest=path.join(root,'package.json')
+  try { fs.linkSync(source,dest) }
+  catch(e){
+    if(e.code!=='EPERM')throw e
+    fs.copyFileSync(source,dest)
+    t.mock.method(fs,'lstatSync',(file,...args)=>{
+      const stat=original(file,...args)
+      if(file===dest)stat.nlink=2
+      return stat
+    })
+  }
+  const rows=await local.scan(root)
+  assert.ok(!rows.some(r=>r.repair==='.nvmrc'))
+  assert.equal(fs.readFileSync(source,'utf8'),'{"engines":{"node":"22.1.0"}}')
+})
