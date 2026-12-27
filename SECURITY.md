@@ -11,3 +11,5 @@ Include the version, affected feature and a minimal synthetic example through a 
 ## Boundaries
 
 RepoPilot reads local project metadata. It is not a sandbox or a security audit. Use a stable folder you control. Do not run commands from unfamiliar projects without reviewing scripts first. Inspect reports before sharing them.
+
+[Privacy notice](PRIVACY.md) | [Incident response checklist](INCIDENT_RESPONSE.md)
