@@ -39,7 +39,7 @@ function local(root){
             if(!n)throw Error('Short read');
             offset+=n;
           }
-          return data.toString('utf8');
+          return require('./checks').projectText(data);
         }finally{fs.closeSync(fd);}
       }
     
