@@ -287,3 +287,25 @@ test('local scan rejects linked roots and ignores hard-linked manifests',async t
   assert.ok(!rows.some(r=>r.repair==='.nvmrc'))
   assert.equal(fs.readFileSync(source,'utf8'),'{"engines":{"node":"22.1.0"}}')
 })
+
+test('project readers only accept UTF-8 text and preserve the BOM',()=>{
+  const {projectText}=require('./checks');
+  assert.equal(projectText(Buffer.from('\uFEFF{}')),'\uFEFF{}');
+  assert.throws(()=>projectText(Buffer.from([255])));
+  assert.throws(()=>projectText(Buffer.from('A\0B')));
+});
+test('only the bundled stylesheet is allowed inline',()=>{
+  const html=require('node:fs').readFileSync(require.resolve('./RepoPilot.html'),'utf8').replace(/\r\n?/g,'\n');
+  const css=html.split('<style>')[1].split('</style>')[0];
+  const hash=require('node:crypto').createHash('sha256').update(css).digest('base64');
+  assert.ok(html.includes("style-src 'sha256-"+hash+"'"));
+  assert.doesNotMatch(html,/unsafe-inline|\sstyle=/i);
+});
+
+test('browser entry points keep untrusted text out of HTML sinks and token storage',()=>{
+ const fs=require('node:fs')
+ for(const file of ['ui.js', 'checks.js']){
+   const code=fs.readFileSync(require.resolve('./'+file),'utf8')
+   assert.doesNotMatch(code,/\b(?:innerHTML|outerHTML|insertAdjacentHTML|localStorage|sessionStorage|eval)\b|document\.write\s*\(/,file)
+ }
+})

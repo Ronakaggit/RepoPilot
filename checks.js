@@ -1,4 +1,9 @@
 'use strict';
+function projectText(bytes){
+  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  if(text.includes('\0'))throw Error('Expected a UTF-8 text file');
+  return text;
+}
 // The adapters expose only directory checks and bounded reads of known files.
 async function inspectProject(fs, runtime, options={}) {
   const results = [];
@@ -169,7 +174,7 @@ function repairText(row){
   if(row.repair==='.nvmrc' && /^\d+\.\d+\.\d+$/.test(row.version))return row.version+'\n';
   throw Error('Unknown repair');
 }
-if (typeof module !== 'undefined') module.exports={directoryNames,inspectProject,accepts,repairText};
+if (typeof module !== 'undefined') module.exports={projectText,directoryNames,inspectProject,accepts,repairText};
 
 function validPackage(name){
   return name.length<=214 && /^(?:@[\w-][\w.-]*\/)?[\w-][\w.-]*$/.test(name);

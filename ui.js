@@ -20,8 +20,10 @@ function adapter(root){
     },
     async read(path){
       const f=await (await handle(path)).getFile();
-      if(f.size>2097152) throw Error();
-      return f.text();
+      if(!Number.isSafeInteger(f.size) || f.size<0 || f.size>2097152) throw Error();
+      const bytes=await f.arrayBuffer();
+      if(bytes.byteLength!==f.size) throw Error('File changed');
+      return projectText(bytes);
     }
   };
 }

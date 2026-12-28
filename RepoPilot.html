@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; script-src 'self' file:; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; script-src 'self' file:; style-src 'sha256-mJ2jghR4759D8b03OmhT/fYngKcuQ4xHu7NKAWfPSLY='; img-src blob:; connect-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RepoPilot • Project diagnostics</title>
 <style>
@@ -32,14 +32,16 @@ article.info{border-left:4px solid #528ad0}
 body{background:#0b1625;color:#eef5fb}article,button{background:#16293e;color:#edf6ff;border-color:#3c556f}
 p,footer,header small{color:#b6cae0}#pick{color:#10233f}#filter[aria-pressed=true]{background:#70edce;color:#10233f}
 }
-article{overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600}</style></head><body><header><span>◈ RepoPilot</span><small>LOCAL ONLY &nbsp; / &nbsp; 0.4.2</small></header>
+article{overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600}
+details{margin-top:18px}
+</style></head><body><header><span>◈ RepoPilot</span><small>LOCAL ONLY &nbsp; / &nbsp; 0.4.2</small></header>
 <main><section class="hero">
 <svg viewBox="0 0 300 300" fill="none" stroke="#75e9d0" aria-hidden="true">
 <g opacity=".38"><circle cx="150" cy="150" r="132"/><circle cx="150" cy="150" r="103" stroke-dasharray="2 6" stroke-width="6"/><circle cx="150" cy="150" r="83"/><path d="M0 150H300M150 0V300"/></g>
 <path d="M195 69L169 174L69 208L119 122Z" fill="#64ebce" stroke="none"/><path d="M195 69L143 151L69 208L119 122Z" fill="white" stroke="none"/></svg>
 <small>PROJECT DIAGNOSTICS</small><h1>Check your setup</h1><p>Find missing packages, conflicting lockfiles and other common setup problems in Node.js and Python projects.</p>
 <div class="actions"><button id="pick">Choose folder →</button><button id="demo">Try demo</button></div></section>
-<details style="margin-top:18px"><summary>Advanced scan options</summary>
+<details><summary>Advanced scan options</summary>
 <p><label><input type="checkbox" id="names"> Include package names in results and exports</label></p>
 <p><label><input type="checkbox" id="env"> Read .env and .env.example locally to compare keys</label></p>
 <p>Set options before choosing a folder. Environment values stay out of reports. Review names before sharing. Use the CLI with --port 3000 to check a port.</p></details>
