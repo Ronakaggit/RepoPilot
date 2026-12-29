@@ -2,6 +2,12 @@
 
 [Try the live demo](https://ronakaggit.github.io/RepoPilot/) · [Releases](https://github.com/Ronakaggit/RepoPilot/releases)
 
+## Try a sample without sharing your files
+
+[Open the demo](https://ronakaggit.github.io/RepoPilot/). Select **Try demo**. The sample contains both `package-lock.json` and `yarn.lock`. Look for **Conflicting package managers**. In your own project, check the README and CI commands before changing a lockfile.
+
+If the result differs, [report a bug](https://github.com/Ronakaggit/RepoPilot/issues/new?template=bug_report.md) with a fictional example. Keep real logs, credentials and private paths out of public issues. For security concerns, follow [SECURITY.md](SECURITY.md).
+
 ## Advanced diagnostics
 
 In the browser, expand **Advanced scan options** before choosing a folder. In VS Code, run **RepoPilot: Scan Project** and select **Advanced scan** after the first report. From the source folder, run `node cli.js "../my project" --details --env --port 3000`. All three flags are optional.
